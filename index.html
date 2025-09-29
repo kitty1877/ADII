@@ -102,7 +102,7 @@
     .star:nth-child(5){ top:70%; left:15%; }
     .star:nth-child(6){ top:80%; left:55%; }
 
-    #playBtn {
+    #myButton {
   margin-top: 20px;
   padding: 10px 20px;
   border: none;
@@ -112,7 +112,18 @@
   font-weight: 600;
   cursor: pointer;
   position: relative; /* keep it inside container */
+
 }
+#confetti-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      pointer-events: none; /* so clicks go through */
+      width: 100%;
+      height: 100%;
+      z-index: 999;
+    }
+
 
   </style>
 </head>
@@ -131,7 +142,8 @@
       May our bond flourish until our last breath ❤️<br> 
       ILY 😘💕
     </p>
-    <button id="playBtn">🎶 Play Music</button>
+    <button id="myButton">🎶 Play Music</button>
+    <canvas id="confetti-canvas"></canvas>
   </section>
   
   <img src="tan.png" alt="Decor Left" class="corner-photo left">
@@ -145,13 +157,213 @@
 
   <script>
     const audio = document.getElementById("birthdayAudio");
-    const btn = document.getElementById("playBtn");
+    const btn = document.getElementById("myButton");
     btn.addEventListener("click", () => {
       audio.play().then(() => {
         audio.volume = 0.7;
         btn.style.display = "none";
       }).catch(err => console.log("Play blocked:", err));
     });
+   // DPR-aware confetti with reduced-motion support, shapes/rotation, and cleanup
+   (function () {
+      const button = document.getElementById('myButton');
+      const canvas = document.getElementById('confetti-canvas');
+      const ctx = canvas.getContext('2d');
+
+      // Make button accessible
+      button.setAttribute('aria-label', 'Celebrate');
+      button.setAttribute('title', 'Celebrate');
+
+      let rafId = null;
+      let running = false;
+
+      function resizeCanvas() {
+        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas, { passive: true });
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      function randomRange(min, max) {
+        return Math.random() * (max - min) + min;
+      }
+
+      function createPiece(x, y, colors) {
+        const size = randomRange(6, 12);
+        const isRibbon = Math.random() < 0.25; // add some ribbons
+        const shape = isRibbon ? 'ribbon' : (Math.random() < 0.34 ? 'circle' : Math.random() < 0.5 ? 'rect' : 'triangle');
+        const base = {
+          x,
+          y,
+          vx: randomRange(-3, 3),
+          vy: randomRange(-6, -2),
+          size,
+          rotation: randomRange(0, Math.PI * 2),
+          rotationSpeed: randomRange(-0.2, 0.2),
+          color: colors[Math.floor(Math.random() * colors.length)],
+          shape,
+          opacity: 1,
+        };
+        if (isRibbon) {
+          base.length = randomRange(40, 90);
+          base.width = randomRange(3, 6);
+          base.phase = randomRange(0, Math.PI * 2);
+          base.flapSpeed = randomRange(0.25, 0.6);
+          base.frequency = randomRange(0.08, 0.16);
+          base.amplitude = randomRange(4, 10);
+        }
+        return base;
+      }
+
+      function drawPiece(p) {
+        ctx.save();
+        ctx.globalAlpha = p.opacity;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.fillStyle = p.color;
+        switch (p.shape) {
+          case 'circle':
+            ctx.beginPath();
+            ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+          case 'rect':
+            ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+            break;
+          case 'ribbon': {
+            // Draw a fluttering ribbon as a stroked sine wave
+            const len = p.length || 60;
+            const freq = p.frequency || 0.12;
+            const amp = p.amplitude || 6;
+            const step = 6;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            for (let t = step; t <= len; t += step) {
+              const y = Math.sin((p.phase || 0) + t * freq) * amp;
+              ctx.lineTo(t, y);
+            }
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = p.width || 4;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            break;
+          }
+          default: {
+            ctx.beginPath();
+            const s = p.size;
+            ctx.moveTo(-s / 2, s / 2);
+            ctx.lineTo(0, -s / 2);
+            ctx.lineTo(s / 2, s / 2);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      function launchConfetti(opts = {}) {
+        if (running) return;
+        running = true;
+
+        const durationMs = opts.durationMs || (prefersReducedMotion ? 1000 : 2500);
+        const pieceCount = opts.pieceCount || (prefersReducedMotion ? 120 : 350);
+        const gravity = 0.12;
+        const drag = 0.005;
+        const wind = 0.02;
+        const colors = opts.colors || ['#ff0a54', '#ff477e', '#ff8d1a', '#ffbf69', '#6bcb77', '#4d96ff', '#ffffff'];
+
+        const rect = canvas.getBoundingClientRect();
+        const w = rect.width;
+        const h = rect.height;
+
+        // Seed across entire screen for immediate coverage (single, uniform start)
+        const pieces = [];
+        for (let i = 0; i < pieceCount; i++) {
+          pieces.push(createPiece(randomRange(0, w), randomRange(0, h), colors));
+        }
+        const start = performance.now();
+        let lastSpawn = start;
+        const spawnInterval = prefersReducedMotion ? 120 : 60; // ms
+        const spawnBatch = Math.max(6, Math.floor(pieceCount / 12));
+        const maxPieces = pieceCount * 2; // cap to avoid runaway
+
+        function frame(now) {
+          const t = now - start;
+          ctx.clearRect(0, 0, w, h);
+
+          // Continuous emission from top to keep screen filled
+          if (t < durationMs && now - lastSpawn >= spawnInterval) {
+            lastSpawn = now;
+            for (let i = 0; i < spawnBatch && pieces.length < maxPieces; i++) {
+              pieces.push(createPiece(randomRange(0, w), -20, colors));
+            }
+          }
+
+          for (let i = pieces.length - 1; i >= 0; i--) {
+            const p = pieces[i];
+            p.vx += wind;
+            p.vy += gravity;
+            p.vx *= 1 - drag;
+            p.vy *= 1 - drag;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.rotation += p.rotationSpeed;
+            if (p.shape === 'ribbon') {
+              p.phase += p.flapSpeed * 0.1;
+            }
+
+            const life = Math.min(1, t / durationMs);
+            p.opacity = 1 - Math.pow(life, 2);
+
+            drawPiece(p);
+            // Cull offscreen pieces
+            if (p.y - p.size > h + 40 || p.x + p.size < -40 || p.x - p.size > w + 40) {
+              pieces.splice(i, 1);
+            }
+          }
+
+          if (t < durationMs) {
+            rafId = requestAnimationFrame(frame);
+          } else {
+            ctx.clearRect(0, 0, w, h);
+            running = false;
+            rafId = null;
+          }
+        }
+
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(frame);
+      }
+
+      // Click to celebrate at click position
+      button.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = (e.clientX ?? (rect.left + rect.width / 2)) - rect.left;
+        const y = (e.clientY ?? (rect.top + rect.height / 3)) - rect.top;
+        launchConfetti({ x, y });
+      }, { passive: true });
+
+      // Keyboard activation
+      button.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          const rect = canvas.getBoundingClientRect();
+          launchConfetti({ x: rect.width / 2, y: rect.height / 3 });
+        }
+      });
+
+      // Expose to window for manual triggering if needed
+      window.launchConfetti = launchConfetti;
+    })();
   </script>
   <!--HBD-->
 </body>
